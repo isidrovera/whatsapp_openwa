@@ -108,8 +108,8 @@ class OpenWA:
     def request(self, method, path='', payload=None, binary=False, key=None):
         if modules.module.current_test:
             raise WhatsAppError('Solicitudes externas deshabilitadas durante tests.')
-        neutral = self.account.env['ir.config_parameter'].sudo().get_param('database.is_neutralized', '')
-        if str(neutral).lower() in ('true', '1', 'yes'):
+        neutral = self.account.env['ir.config_parameter'].sudo().get_bool('database.is_neutralized')
+        if neutral:
             raise WhatsAppError('OpenWA deshabilitado en una base neutralizada.', failure_type='account')
         cfg = self.config
         if not cfg.active or not cfg.openwa_url or not cfg.openwa_api_key or not self.session:
@@ -237,7 +237,7 @@ class OpenWA:
             payload['text'] = text
         key = None
         if message:
-            dbuuid = self.account.env['ir.config_parameter'].sudo().get_param('database.uuid')
+            dbuuid = self.account.env['ir.config_parameter'].sudo().get_str('database.uuid')
             key = hashlib.sha256(('%s:%s:%s' % (dbuuid, self.session, message.id)).encode()).hexdigest()
         response = self.request('POST', '/messages/send-' + kind, payload, key=key)
         response = response.get('data', response)
