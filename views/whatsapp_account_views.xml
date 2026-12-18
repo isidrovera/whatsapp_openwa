@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="whatsapp_account_form_openwa" model="ir.ui.view">
+        <field name="name">whatsapp.account.form.openwa</field>
+        <field name="model">whatsapp.account</field>
+        <field name="inherit_id" ref="whatsapp.whatsapp_account_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="attributes">
+                <attribute name="create">1</attribute>
+            </xpath>
+            <xpath expr="//div[hasclass('oe_title')]" position="after">
+                <group>
+                    <field name="wa_provider" readonly="id != False"/>
+                </group>
+                <group string="OpenWA" invisible="wa_provider != 'openwa'" groups="whatsapp.group_whatsapp_admin">
+                    <group>
+                        <field name="openwa_url" required="wa_provider == 'openwa'" placeholder="https://openwa.example.com"/>
+                        <field name="openwa_api_key" password="True" required="wa_provider == 'openwa'"/>
+                        <field name="openwa_session_id" required="wa_provider == 'openwa'"/>
+                        <field name="phone_number" readonly="1"/>
+                        <field name="openwa_status" readonly="1"/>
+                        <field name="openwa_last_check"/>
+                        <field name="openwa_unlimited_chat"/>
+                        <button name="button_test_connection" type="object" string="Probar conexión OpenWA" class="btn-primary" invisible="not id"/>
+                    </group>
+                    <group>
+                        <field name="openwa_webhook_url" widget="CopyClipboardURL"/>
+                        <field name="openwa_webhook_secret" password="True"/>
+                        <field name="openwa_webhook_id"/>
+                        <button name="action_openwa_webhook" type="object" string="Configurar webhook" class="btn-secondary" invisible="not id"/>
+                        <button name="action_openwa_disable_webhook" type="object" string="Desactivar webhook" invisible="not openwa_webhook_id"
+                                confirm="¿Desactivar la recepción de OpenWA en Odoo? La sesión del servidor no se cerrará."/>
+                    </group>
+                </group>
+            </xpath>
+            <xpath expr="//div[@id='app_setup']" position="attributes">
+                <attribute name="invisible" add="wa_provider == 'openwa'" separator=" or "/>
+            </xpath>
+            <xpath expr="//div[@id='api_setup']" position="attributes">
+                <attribute name="invisible" add="wa_provider == 'openwa'" separator=" or "/>
+            </xpath>
+            <xpath expr="//div[@id='api_setup']//field[@name='phone_uid']" position="attributes">
+                <attribute name="required">wa_provider == 'meta'</attribute>
+            </xpath>
+            <xpath expr="//div[@name='receiving_messages']" position="attributes">
+                <attribute name="invisible" add="wa_provider == 'openwa'" separator=" or "/>
+            </xpath>
+            <xpath expr="//div[@id='toreceive_msg']" position="attributes">
+                <attribute name="invisible" add="wa_provider == 'openwa'" separator=" or "/>
+            </xpath>
+            <xpath expr="//field[@name='state']" position="attributes">
+                <attribute name="invisible">wa_provider == 'meta' and not is_oauth_onboarded</attribute>
+            </xpath>
+        </field>
+    </record>
+    <record id="whatsapp_account_list_provider" model="ir.ui.view">
+        <field name="name">whatsapp.account.list.provider</field>
+        <field name="model">whatsapp.account</field>
+        <field name="inherit_id" ref="whatsapp.whatsapp_account_view_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="wa_provider" widget="badge"/>
+                <field name="phone_number" optional="show"/>
+                <field name="state" widget="badge" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+    <record id="action_new_openwa_account" model="ir.actions.act_window">
+        <field name="name">Nueva cuenta OpenWA</field>
+        <field name="res_model">whatsapp.account</field>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="whatsapp.whatsapp_account_view_form"/>
+        <field name="context">{'default_wa_provider': 'openwa'}</field>
+        <field name="target">current</field>
+    </record>
+    <menuitem id="menu_new_openwa_account" name="Nueva cuenta OpenWA"
+              parent="whatsapp.whatsapp_configuration_menu" action="action_new_openwa_account"
+              groups="whatsapp.group_whatsapp_admin" sequence="15"/>
+</odoo>
