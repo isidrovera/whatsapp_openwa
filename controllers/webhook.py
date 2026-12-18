@@ -16,14 +16,18 @@ class OpenWAWebhook(http.Controller):
     @http.route('/whatsapp/openwa/webhook/<int:account_id>', type='http', auth='public',
                 methods=['POST'], csrf=False)
     def receive(self, account_id, **kwargs):
+        _logger.info('OpenWA webhook recibido: cuenta=%s db=%s', account_id, request.env.cr.dbname)
+
         def result(code, message):
+            _logger.info('OpenWA webhook resultado: cuenta=%s HTTP=%s motivo=%s',
+                         account_id, code, message)
             return request.make_json_response({'result': message}, status=code)
 
         account = request.env['whatsapp.account'].sudo().browse(account_id).exists()
         if not account or not account.active or not is_openwa(account) or not account.openwa_webhook_secret:
             return result(404, 'not found')
-        neutral = request.env['ir.config_parameter'].sudo().get_param('database.is_neutralized', '')
-        if str(neutral).lower() in ('true', '1', 'yes'):
+        neutral = request.env['ir.config_parameter'].sudo().get_bool('database.is_neutralized')
+        if neutral:
             return result(403, 'neutralized')
         if request.httprequest.content_length and request.httprequest.content_length > 2 * 1024 * 1024:
             return result(413, 'payload too large')
@@ -37,11 +41,17 @@ class OpenWAWebhook(http.Controller):
         try:
             envelope = json.loads(raw)
             event, data = envelope['event'], envelope['data']
+            if not isinstance(event, str) or not event:
+                return result(400, 'invalid event')
             if not isinstance(data, dict) or envelope['sessionId'] != account.openwa_session_id:
                 return result(403, 'invalid session')
         except (ValueError, TypeError, KeyError):
             return result(400, 'invalid body')
 
+        if event == 'test':
+            return result(200, 'test ok')
+
+        _logger.info('OpenWA evento verificado: cuenta=%s evento=%r', account_id, event[:100])
         try:
             # Serialize callbacks per account; native unique msg_uid provides durable message deduplication.
             with request.env.cr.savepoint():
