@@ -181,9 +181,15 @@ class OpenWA:
         attachment.check_access('read')
         if attachment.file_size > MAX_MEDIA:
             raise WhatsAppError('Adjunto supera el límite de 32 MB.')
+        # Odoo 20 exposes a BinaryValue (e.g. LocalBinaryFile) rather than raw bytes.
         data = attachment.raw
-        if not data or len(data) > MAX_MEDIA:
-            raise WhatsAppError('Adjunto vacío o superior a 32 MB.')
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            try:
+                data = getattr(data, 'content', None)
+            except OSError as e:
+                raise WhatsAppError('No se pudo leer el adjunto de Odoo.') from e
+        if not isinstance(data, (bytes, bytearray, memoryview)) or not data or len(data) > MAX_MEDIA:
+            raise WhatsAppError('Adjunto vacío, inválido o superior a 32 MB.')
         return {'base64': base64.b64encode(data).decode(), 'mimetype': attachment.mimetype or 'application/octet-stream',
                 'filename': values.get('filename') or attachment.name}
 
