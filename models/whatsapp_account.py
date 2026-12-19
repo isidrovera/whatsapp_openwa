@@ -27,6 +27,10 @@ class WhatsappAccount(models.Model):
     openwa_webhook_secret = fields.Char('Secreto del webhook', groups=ADMIN, copy=False,
                                        default=lambda self: secrets.token_urlsafe(32))
     openwa_webhook_id = fields.Char('ID del webhook', groups=ADMIN, copy=False, readonly=True)
+    openwa_webhook_base_url = fields.Char(
+        'URL base de recepción OpenWA', groups=ADMIN, copy=False,
+        help='Opcional. URL base pública o interna de Odoo, sin la ruta del webhook. '
+             'Si se deja vacío se usa la URL pública de Odoo.')
     openwa_webhook_url = fields.Char('URL de recepción OpenWA', compute='_compute_openwa_webhook_url', groups=ADMIN)
     openwa_status = fields.Char('Estado OpenWA', readonly=True, copy=False)
     openwa_unlimited_chat = fields.Boolean('Permitir conversaciones sin límite Meta de 24 h', default=True)
@@ -61,6 +65,29 @@ class WhatsappAccount(models.Model):
             if account.is_oauth_onboarded:
                 raise ValidationError(_('No convierta una cuenta OAuth de Meta; cree otra cuenta OpenWA.'))
 
+    @api.constrains('wa_provider', 'openwa_webhook_base_url')
+    def _check_openwa_webhook_base_url(self):
+        for account in self.sudo():
+            if account.wa_provider != 'openwa' or not account.openwa_webhook_base_url:
+                continue
+            base = account.openwa_webhook_base_url.strip()
+            try:
+                url = urlsplit(base)
+                port = url.port
+                valid = (
+                    url.scheme in ('http', 'https') and bool(url.hostname)
+                    and url.username is None and url.password is None
+                    and url.path in ('', '/') and not url.query and not url.fragment
+                    and '?' not in base and '#' not in base
+                    and not any(c.isspace() for c in base)
+                    and (port is None or 1 <= port <= 65535)
+                )
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ValidationError(_('Ingrese una URL base HTTP(S) de Odoo válida, '
+                                        'sin credenciales, ruta, consulta ni fragmento.'))
+
     def write(self, vals):
         if any(key in vals for key in ('wa_provider', 'openwa_session_id')):
             for account in self:
@@ -72,12 +99,14 @@ class WhatsappAccount(models.Model):
                     raise UserError(_('No cambie el proveedor o sesión de una cuenta con historial. Cree otra cuenta.'))
         return super().write(vals)
 
-    @api.depends('wa_provider')
+    @api.depends('wa_provider', 'openwa_webhook_base_url')
     def _compute_openwa_webhook_url(self):
         for account in self:
-            account.openwa_webhook_url = (
-                '%s/whatsapp/openwa/webhook/%s' % (account.get_base_url().rstrip('/'), account.id)
-                if account.id and account.wa_provider == 'openwa' else False)
+            if not account.id or account.wa_provider != 'openwa':
+                account.openwa_webhook_url = False
+                continue
+            base = (account.openwa_webhook_base_url or '').strip() or account.get_base_url()
+            account.openwa_webhook_url = '%s/whatsapp/openwa/webhook/%s' % (base.rstrip('/'), account.id)
 
     @api.depends('wa_provider', 'openwa_status', 'is_oauth_onboarded', 'is_phone_registered', 'is_webhook_subscribed')
     def _compute_state(self):
@@ -122,12 +151,23 @@ class WhatsappAccount(models.Model):
         try:
             existing = api_client.request('GET', '/webhooks')
             if isinstance(existing, dict):
-                existing = existing.get('data', existing.get('items', []))
-            candidates = [item for item in existing if item.get('url') == payload['url']]
-            if len(candidates) > 1:
-                raise UserError(_('Hay varios webhooks para esta URL. Elimine los duplicados en OpenWA.'))
-            if candidates:
-                hook_id = candidates[0]['id']
+                existing = existing.get('data', existing.get('items'))
+            if not isinstance(existing, list) or any(
+                not isinstance(item, dict) or not isinstance(item.get('id'), str)
+                or not item['id'] or not isinstance(item.get('url'), str)
+                for item in existing
+            ):
+                raise UserError(_('No se pudo verificar la lista de webhooks de OpenWA.'))
+
+            # Update the registered webhook when the URL changes, instead of creating a second one.
+            registered = [item for item in existing if item['id'] == self.openwa_webhook_id]
+            candidates = [item for item in existing if item['url'] == payload['url']]
+            if len(registered) > 1 or len(candidates) > 1:
+                raise UserError(_('Hay varios webhooks coincidentes. Revise los duplicados en OpenWA.'))
+            if registered and candidates and registered[0]['id'] != candidates[0]['id']:
+                raise UserError(_('Ya existe otro webhook para la nueva URL. Revise los duplicados en OpenWA.'))
+            if registered or candidates:
+                hook_id = (registered or candidates)[0]['id']
                 api_client.request('PUT', '/webhooks/' + quote(hook_id, safe=''), payload)
             else:
                 result = api_client.request('POST', '/webhooks', {k: v for k, v in payload.items() if k != 'active'})

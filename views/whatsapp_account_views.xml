@@ -24,6 +24,7 @@
                         <button name="button_test_connection" type="object" string="Probar conexión OpenWA" class="btn-primary" invisible="not id"/>
                     </group>
                     <group>
+                        <field name="openwa_webhook_base_url" placeholder="http://odoo20:8069"/>
                         <field name="openwa_webhook_url" widget="CopyClipboardURL"/>
                         <field name="openwa_webhook_secret" password="True"/>
                         <field name="openwa_webhook_id"/>
